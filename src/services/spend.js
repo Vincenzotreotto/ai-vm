@@ -66,6 +66,17 @@ export function recordSpend(provider, model, inputTokens = 0, outputTokens = 0) 
   saveSpend(s)
 }
 
+// Rough per-web-search surcharge (USD), on top of token cost.
+const PER_SEARCH = { openai: 0.03, anthropic: 0.01, gemini: 0.035 }
+
+export function recordSearch(provider, count = 1) {
+  const n = Number(count) || 0
+  if (n <= 0) return
+  const s = loadSpend()
+  s[provider] = (s[provider] || 0) + n * (PER_SEARCH[provider] || 0.02)
+  saveSpend(s)
+}
+
 export function resetSpend(provider) {
   const s = loadSpend()
   if (provider) delete s[provider]

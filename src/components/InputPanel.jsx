@@ -25,7 +25,7 @@ export default function InputPanel({ onRun, running }) {
           if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') submit(e)
         }}
         rows={3}
-        placeholder="Ask something — it goes to ChatGPT, Claude and Gemini in parallel…"
+        placeholder="Ask something — ChatGPT, Claude and Gemini each search the web, then Claude reconciles…"
         className="w-full resize-y rounded-lg border border-slate-800 bg-slate-950 p-3 text-sm outline-none focus:border-slate-600"
       />
       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">

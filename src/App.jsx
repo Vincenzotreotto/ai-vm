@@ -8,7 +8,7 @@ import { runOrchestration, getProviders } from './services/llmApi.js'
 
 const PHASE_LABEL = {
   idle: 'Idle',
-  querying: 'Querying models in parallel…',
+  querying: 'Searching the web + querying models…',
   synthesizing: 'Synthesizing with Claude…',
   done: 'Done',
   error: 'Error',
@@ -52,7 +52,7 @@ export default function App() {
         <div>
           <h1 className="text-lg font-bold">AI-VM</h1>
           <p className="text-xs text-slate-400">
-            Parallel query · Claude synthesis · PPTX / PDF / Excel export
+            Web-grounded parallel query · Claude synthesis · PPTX / PDF / Excel
           </p>
         </div>
         <div className="flex items-center gap-3">

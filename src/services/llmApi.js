@@ -8,10 +8,15 @@
 //      UI and export pipeline are fully usable offline.
 
 import { MODEL_CONFIG } from '../config/models.js'
-import { recordSpend } from './spend.js'
+import { recordSpend, recordSearch } from './spend.js'
 
 const LS_KEY = 'multi-agents.settings'
 const env = import.meta.env
+
+// Every column and the synthesis grounds its answer with a live web search,
+// so factual / current-events questions work like chatgpt.com and claude.ai
+// rather than answering from training data alone.
+const WEB_SEARCH = true
 
 export function loadSettings() {
   try {
@@ -60,48 +65,69 @@ export function getProviders() {
 // Raw provider callers
 // --------------------------------------------------------------------------
 
-export async function callOpenAI(prompt, model, key, { system } = {}) {
+export async function callOpenAI(prompt, model, key, { system, search } = {}) {
   const messages = []
   if (system) messages.push({ role: 'system', content: system })
   messages.push({ role: 'user', content: prompt })
 
+  // The search-preview models run web search automatically via chat completions.
+  const body = { model, messages }
+  if (search) {
+    body.model = /mini/.test(model || '') ? 'gpt-4o-mini-search-preview' : 'gpt-4o-search-preview'
+    body.web_search_options = {}
+  }
+
   const res = await fetch('https://api.openai.com/v1/chat/completions', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify({ model, messages }),
+    body: JSON.stringify(body),
   })
   if (!res.ok) throw new Error(`OpenAI ${res.status}: ${trim(await res.text())}`)
   const data = await res.json()
   const u = data.usage || {}
-  recordSpend('openai', model, u.prompt_tokens, u.completion_tokens)
+  recordSpend('openai', body.model, u.prompt_tokens, u.completion_tokens)
+  if (search) recordSearch('openai', 1)
   return (data.choices?.[0]?.message?.content || '').trim()
 }
 
-export async function callAnthropic(prompt, model, key, { system } = {}) {
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      'x-api-key': key,
-      'anthropic-version': '2023-06-01',
-      'anthropic-dangerous-direct-browser-access': 'true',
-    },
-    body: JSON.stringify({
-      model,
-      max_tokens: 3000,
-      ...(system ? { system } : {}),
-      messages: [{ role: 'user', content: prompt }],
-    }),
-  })
-  if (!res.ok) throw new Error(`Anthropic ${res.status}: ${trim(await res.text())}`)
-  const data = await res.json()
-  const u = data.usage || {}
-  recordSpend(
-    'anthropic',
+export async function callAnthropic(prompt, model, key, { system, search } = {}) {
+  const headers = {
+    'Content-Type': 'application/json',
+    'x-api-key': key,
+    'anthropic-version': '2023-06-01',
+    'anthropic-dangerous-direct-browser-access': 'true',
+  }
+  const messages = [{ role: 'user', content: prompt }]
+  const body = {
     model,
-    (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0),
-    u.output_tokens,
-  )
+    max_tokens: 3000,
+    ...(system ? { system } : {}),
+    messages,
+  }
+  if (search) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 4 }]
+
+  let data
+  // Claude may `pause_turn` mid-search on longer lookups — continue the turn.
+  for (let round = 0; round < 4; round++) {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(body),
+    })
+    if (!res.ok) throw new Error(`Anthropic ${res.status}: ${trim(await res.text())}`)
+    data = await res.json()
+    const u = data.usage || {}
+    recordSpend(
+      'anthropic',
+      model,
+      (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0),
+      u.output_tokens,
+    )
+    recordSearch('anthropic', u.server_tool_use?.web_search_requests || 0)
+    if (data.stop_reason !== 'pause_turn') break
+    body.messages = [...body.messages, { role: 'assistant', content: data.content }]
+  }
+
   return (data.content || [])
     .filter((b) => b.type === 'text')
     .map((b) => b.text)
@@ -109,20 +135,27 @@ export async function callAnthropic(prompt, model, key, { system } = {}) {
     .trim()
 }
 
-export async function callGemini(prompt, model, key, { system } = {}) {
+export async function callGemini(prompt, model, key, { system, search } = {}) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`
+  const body = {
+    ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
+  }
+  if (search) {
+    // 1.5 models use the older grounding tool; 2.x use google_search.
+    body.tools = [/1\.5/.test(model || '') ? { google_search_retrieval: {} } : { google_search: {} }]
+  }
+
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
-      contents: [{ role: 'user', parts: [{ text: prompt }] }],
-    }),
+    body: JSON.stringify(body),
   })
   if (!res.ok) throw new Error(`Gemini ${res.status}: ${trim(await res.text())}`)
   const data = await res.json()
   const u = data.usageMetadata || {}
   recordSpend('gemini', model, u.promptTokenCount, u.candidatesTokenCount)
+  if (search && data.candidates?.[0]?.groundingMetadata) recordSearch('gemini', 1)
   return (data.candidates?.[0]?.content?.parts || [])
     .map((p) => p.text || '')
     .join('\n')
@@ -171,11 +204,12 @@ async function queryOne(provider, prompt) {
 
   const caller = CALLERS[provider.id]
   try {
-    const text = await caller(prompt, provider.model, provider.key)
+    const text = await caller(prompt, provider.model, provider.key, { search: WEB_SEARCH })
     return { ...base, text, modelUsed: provider.model }
   } catch (primaryError) {
     try {
-      const text = await caller(prompt, provider.fallback, provider.key)
+      // Fallback drops web search — more likely to succeed if search was the problem.
+      const text = await caller(prompt, provider.fallback, provider.key, { search: false })
       return {
         ...base,
         text,
@@ -215,11 +249,14 @@ export async function synthesize(prompt, results) {
     '',
     transcript,
     '',
+    'You have a web search tool — use it to verify names, dates, numbers and any',
+    'point where the three answers disagree.',
+    '',
     'Produce a single unified master answer in clean Markdown:',
     '1. Start with a short **Executive summary** paragraph.',
     '2. Then a detailed synthesis that cross-references the three answers.',
-    '3. Explicitly call out any factual discrepancies and which position is best supported.',
-    '4. Drop claims that only one model makes and cannot be corroborated, unless clearly labelled as such.',
+    '3. Explicitly call out any factual discrepancies, say which is correct, and cite the source.',
+    '4. Drop claims that only one model makes and that you cannot corroborate by search.',
   ].join('\n')
 
   if (!cfg.key) {
@@ -240,11 +277,11 @@ export async function synthesize(prompt, results) {
   }
 
   try {
-    const text = await callAnthropic(synthPrompt, cfg.model, cfg.key)
+    const text = await callAnthropic(synthPrompt, cfg.model, cfg.key, { search: WEB_SEARCH })
     return { text, modelUsed: cfg.model, mock: false, error: null }
   } catch (primaryError) {
     try {
-      const text = await callAnthropic(synthPrompt, cfg.fallback, cfg.key)
+      const text = await callAnthropic(synthPrompt, cfg.fallback, cfg.key, { search: false })
       return { text, modelUsed: cfg.fallback, mock: false, error: null, usedFallback: true }
     } catch (fallbackError) {
       return {

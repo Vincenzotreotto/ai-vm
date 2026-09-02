@@ -45,16 +45,20 @@ dev stays at `/`.
 
 | Phase | Model | Fallback | Purpose |
 |-------|-------|----------|---------|
-| Parallel query | `gpt-5.4` / `claude-sonnet-5` / `gemini-3.5-flash` | `gpt-4o` / `claude-3-7-sonnet` / `gemini-1.5-pro` | Gather independent perspectives |
-| Reconciliation | `claude-sonnet-5` | `claude-3-7-sonnet` | High-context factual synthesis |
+| Parallel query | `gpt-4o-search-preview` / `claude-sonnet-5` / `gemini-*` | `gpt-4o` / `claude-3-7-sonnet` / `gemini-1.5-pro` (no search) | Gather independent, **web-grounded** perspectives |
+| Reconciliation | `claude-sonnet-5` + web search | `claude-3-7-sonnet` | Verify facts, resolve discrepancies, cite sources |
 | Presentation deck | `gpt-5.4` (OpenAI) | `gpt-4o` | Structured JSON slide schema → `pptxgenjs` |
 | PDF export | — | — | `jspdf`, paginated from the master markdown |
 | Excel export | — | — | markdown tables in the synthesis → one sheet each (`write-excel-file`); numbers coerced to real numbers |
 
-- **Parallel execution** uses `Promise.allSettled`; each provider retries once with its
-  fallback model id on any error.
-- **Synthesis** feeds all three raw answers to Claude with instructions to cross-reference
-  facts, flag discrepancies, and drop uncorroborated claims.
+- **Web search** — every column and the synthesis run a live search (OpenAI search-preview
+  model, Anthropic `web_search` tool, Gemini Google Search grounding) so factual / current
+  questions work like chatgpt.com and claude.ai, not just from training data. Toggle in
+  `src/services/llmApi.js` (`WEB_SEARCH`). Adds a per-search fee (~$0.01–0.035/search),
+  tracked in the spend estimate.
+- **Parallel execution** uses `Promise.allSettled`; on error each provider retries once with
+  its fallback model id, **without** search.
+- **Synthesis** feeds all three answers to Claude, which searches to verify and reconcile.
 - **PPTX export** asks OpenAI for a strict JSON slide schema, then renders it client-side.
 
 ## Configuration
