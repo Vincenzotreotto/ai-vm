@@ -1,0 +1,17 @@
+{
+  "name": "AI-VM",
+  "short_name": "AI-VM",
+  "description": "Multi-LLM orchestrator — ask once, get ChatGPT, Claude and Gemini in parallel, then a Claude synthesis. Export to PPTX or PDF.",
+  "start_url": ".",
+  "scope": ".",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

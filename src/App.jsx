@@ -50,7 +50,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-950 text-slate-100" key={configVersion}>
       <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-800 bg-slate-950/90 px-6 py-4 backdrop-blur">
         <div>
-          <h1 className="text-lg font-bold">Multi-LLM Orchestrator</h1>
+          <h1 className="text-lg font-bold">AI-VM</h1>
           <p className="text-xs text-slate-400">
             Parallel query · Claude synthesis · PPTX / PDF export
           </p>

@@ -1,4 +1,4 @@
-# Multi-LLM Orchestrator & Presentation Web App
+# AI-VM
 
 Ask one question, get answers from **ChatGPT, Claude and Gemini in parallel**, then let
 **Claude** reconcile them into a single master synthesis — and export that synthesis to
@@ -6,7 +6,22 @@ Ask one question, get answers from **ChatGPT, Claude and Gemini in parallel**, t
 
 Built with React (Vite), Tailwind CSS and Framer Motion. 100% client-side.
 
-## Quick start
+**Live:** https://vincenzotreotto.github.io/ai-vm/
+
+## Install as an app
+
+The site is a PWA — no App Store needed.
+
+- **iPhone / iPad (Safari):** open the live URL → Share → **Add to Home Screen**. Launches
+  full-screen with its own icon.
+- **Mac (Chrome / Edge):** open the URL → the **Install** icon in the address bar (or
+  ⋮ menu → *Install AI-VM…*). It gets a Dock icon and its own window.
+- **Mac (Safari):** File → **Add to Dock**.
+
+Each device keeps its own API keys (browser `localStorage`) — set them once per device in
+Settings.
+
+## Quick start (local dev)
 
 ```bash
 npm install
@@ -16,8 +31,15 @@ npm run dev
 Open http://localhost:5173. With no keys it runs in **mock mode** — the full UI, synthesis
 view and exports work with placeholder text.
 
-To get real answers, click **Settings** and paste API keys for any of OpenAI / Anthropic /
-Google. Keys are stored in the browser's `localStorage` only.
+To get real answers, click **Settings**. Each provider row has **Get API key** and
+**Buy credits** links; paste a key and Save. Keys are stored in the browser's
+`localStorage` only — never committed, never sent anywhere except that provider.
+
+## Deployment
+
+Pushing to `main` triggers `.github/workflows/deploy.yml`, which builds and publishes to
+GitHub Pages. The production build uses `base: '/ai-vm/'` (set in `vite.config.js`); local
+dev stays at `/`.
 
 ## How it works
 
@@ -48,11 +70,17 @@ Model ids are resolved in this order: **Settings modal → `VITE_*` env var → 
 This app calls the OpenAI, Anthropic and Google APIs **directly from the browser**
 (`anthropic-dangerous-direct-browser-access` is set for Anthropic). That means:
 
-- Any key entered here is visible in that browser and sent over the network from the client.
-- Build-time `VITE_*` keys are bundled into the shipped JS and visible to **all** users.
+- A key entered in Settings lives in **that browser's `localStorage`** and is sent from the
+  client straight to the provider. It is not in the deployed page and reaches no third party.
+- **Never** create a `.env` with real `VITE_*` keys before building — those get bundled into
+  the public JS. The deployed site is meant to ship with **no keys**; every visitor brings
+  their own.
+- The public URL exposes only the UI. A stranger who opens it can run it only with their
+  own key, on their own bill.
 
-Fine for local/personal use. For anything shared or deployed, put a small backend proxy
-in front of the provider APIs and move the keys there.
+For a multi-user product you'd move the keys behind a backend proxy instead.
+
+**Set a spending cap** in each provider's billing dashboard as a backstop.
 
 ## Project structure
 

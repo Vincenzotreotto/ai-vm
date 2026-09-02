@@ -2,9 +2,10 @@
 //   PPTX -> ask ChatGPT for a strict JSON slide schema, then render with pptxgenjs.
 //   PDF  -> render the master markdown to a paginated PDF with jsPDF.
 
-import pptxgen from 'pptxgenjs'
-import { jsPDF } from 'jspdf'
 import { callOpenAI, getConfig } from './llmApi.js'
+
+// pptxgenjs (~800 KB) and jspdf (~350 KB) are loaded on demand the first time
+// the user exports, keeping the initial bundle small.
 
 // --------------------------------------------------------------------------
 // helpers
@@ -92,6 +93,7 @@ export async function buildSlideSchema(markdown, topic) {
 export async function exportToPptx(markdown, topic = 'Synthesis') {
   const schema = await buildSlideSchema(markdown, topic)
 
+  const { default: pptxgen } = await import('pptxgenjs')
   const pptx = new pptxgen()
   pptx.layout = 'LAYOUT_WIDE'
   pptx.author = 'Multi-LLM Orchestrator'
@@ -130,7 +132,8 @@ export async function exportToPptx(markdown, topic = 'Synthesis') {
 // PDF
 // --------------------------------------------------------------------------
 
-export function exportToPdf(markdown, topic = 'synthesis') {
+export async function exportToPdf(markdown, topic = 'synthesis') {
+  const { jsPDF } = await import('jspdf')
   const doc = new jsPDF({ unit: 'pt', format: 'letter' })
   const M = 56
   const pageW = doc.internal.pageSize.getWidth()

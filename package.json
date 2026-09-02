@@ -1,9 +1,9 @@
 {
-  "name": "multi-agents",
+  "name": "ai-vm",
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Multi-LLM Orchestrator & Presentation web app — parallel query across ChatGPT / Claude / Gemini, Claude synthesis, PPTX + PDF export.",
+  "description": "AI-VM — multi-LLM orchestrator: parallel query across ChatGPT / Claude / Gemini, Claude synthesis, PPTX + PDF export.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",
