@@ -173,10 +173,12 @@ export async function callAnthropic(prompt, model, key, { system, search } = {})
     .trim()
 }
 
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+
 // Gemini model ids churn constantly (1.5 retired for new keys, then 2.5, ...).
 // Ask the key what it actually has, once, and cache it.
 let _geminiModels
-async function geminiPickModel(key, preferred) {
+async function geminiCandidates(key, preferred) {
   if (_geminiModels === undefined) {
     try {
       const r = await fetch(
@@ -191,74 +193,84 @@ async function geminiPickModel(key, preferred) {
     }
   }
   const list = _geminiModels
-  if (!list.length || list.includes(preferred)) return preferred
+  const ver = (m) => parseFloat((m.match(/(\d+(?:\.\d+)?)/) || [])[1] || 0)
+  const flash = list
+    .filter((m) => /flash/i.test(m) && !/1\.5|thinking|exp|preview|-8b|lite/i.test(m))
+    .sort((a, b) => ver(b) - ver(a))
 
-  const ver = (m) => {
-    const x = m.match(/(\d+(?:\.\d+)?)/)
-    return x ? parseFloat(x[1]) : 0
-  }
-  const flash = list.filter((m) => /flash/i.test(m) && !/1\.5|thinking|exp|preview|-8b/i.test(m))
-  return (
-    list.find((m) => m === 'gemini-flash-latest') ||
-    flash.sort((a, b) => ver(b) - ver(a))[0] ||
-    list.find((m) => /flash/i.test(m)) ||
-    list.find((m) => /gemini/i.test(m)) ||
-    list[0]
+  const ordered = [
+    preferred,
+    'gemini-flash-latest',
+    ...flash,
+    ...list.filter((m) => /flash/i.test(m)),
+    ...list.filter((m) => /gemini/i.test(m) && !/1\.5/.test(m)),
+  ].filter((m, i, a) => m && a.indexOf(m) === i)
+
+  // keep the -latest alias / preferred even if ListModels didn't enumerate them
+  const usable = ordered.filter(
+    (m) => !list.length || list.includes(m) || /latest/.test(m) || m === preferred,
   )
+  return usable.slice(0, 4)
 }
 
 export async function callGemini(prompt, model, key, { system, search } = {}) {
-  const useModel = await geminiPickModel(key, model)
+  const candidates = await geminiCandidates(key, model)
   const base = {
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
   }
 
+  // one generateContent call, with backoff on transient 429/500/503
   const call = async (m, body) => {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-    )
-    if (!res.ok) {
+    for (let attempt = 0; ; attempt++) {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent?key=${encodeURIComponent(key)}`,
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      )
+      if (res.ok) {
+        const data = await res.json()
+        const u = data.usageMetadata || {}
+        recordSpend('gemini', m, u.promptTokenCount, u.candidatesTokenCount)
+        if (body.tools && data.candidates?.[0]?.groundingMetadata) recordSearch('gemini', 1)
+        return (data.candidates?.[0]?.content?.parts || [])
+          .map((p) => p.text || '')
+          .join('\n')
+          .trim()
+      }
       const t = trim(await res.text())
+      if ((res.status === 429 || res.status === 500 || res.status === 503) && attempt < 3) {
+        await sleep(700 * 2 ** attempt + Math.random() * 400)
+        continue
+      }
       const e = new Error(`Gemini ${res.status}: ${t}`)
-      // 404s frequently name the replacement: "use models/gemini-3.6-flash"
       const hit = res.status === 404 && t.match(/models\/([\w.-]+)/i)
       if (hit && hit[1] !== m) e.suggested = hit[1]
       throw e
     }
-    const data = await res.json()
-    const u = data.usageMetadata || {}
-    recordSpend('gemini', m, u.promptTokenCount, u.candidatesTokenCount)
-    if (body.tools && data.candidates?.[0]?.groundingMetadata) recordSearch('gemini', 1)
-    return (data.candidates?.[0]?.content?.parts || [])
-      .map((p) => p.text || '')
-      .join('\n')
-      .trim()
   }
 
   // Try grounded first, then plain — some keys/tiers reject the search tool.
-  const bodies =
-    search && !/1\.5/.test(useModel)
-      ? [{ ...base, tools: [{ google_search: {} }] }, base]
-      : [base]
+  const bodies = search
+    ? [{ ...base, tools: [{ google_search: {} }] }, base]
+    : [base]
 
   let lastErr
-  for (const body of bodies) {
-    try {
-      return await call(useModel, body)
-    } catch (e) {
-      lastErr = e
-      if (e.suggested) {
-        try {
-          return await call(e.suggested, body)
-        } catch (e2) {
-          lastErr = e2
-        }
+  const queue = [...candidates]
+  const tried = new Set()
+  while (queue.length) {
+    const m = queue.shift()
+    if (tried.has(m) || /1\.5/.test(m)) continue
+    tried.add(m)
+    for (const body of bodies) {
+      try {
+        return await call(m, body)
+      } catch (e) {
+        lastErr = e
+        if (e.suggested && !tried.has(e.suggested)) queue.push(e.suggested)
       }
     }
   }
-  throw lastErr
+  throw lastErr || new Error('Gemini: no usable model')
 }
 
 const CALLERS = { openai: callOpenAI, anthropic: callAnthropic, gemini: callGemini }
