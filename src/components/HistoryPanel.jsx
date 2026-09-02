@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { loadHistory, clearHistory } from '../services/history.js'
+import { loadHistory, clearHistory, toggleStar } from '../services/history.js'
 
 function when(ts) {
   const s = Math.floor((Date.now() - ts) / 1000)
@@ -27,6 +27,11 @@ export default function HistoryPanel({ onClose, onRestore }) {
     return () => window.removeEventListener('aivm-history', h)
   }, [])
 
+  const sorted = [...items].sort(
+    (a, b) => (b.starred ? 1 : 0) - (a.starred ? 1 : 0) || b.ts - a.ts,
+  )
+  const hasUnstarred = items.some((e) => !e.starred)
+
   return (
     <motion.div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 p-4 pt-16"
@@ -49,40 +54,54 @@ export default function HistoryPanel({ onClose, onRestore }) {
           </button>
         </div>
         <p className="mt-1 text-xs text-slate-400">
-          Last {6} runs, saved in this browser only.
+          The 6 most recent runs, plus any you ★ (kept until you unstar them). This browser only.
         </p>
 
-        {items.length === 0 ? (
+        {sorted.length === 0 ? (
           <p className="mt-6 text-sm text-slate-500">Nothing yet — run an orchestration.</p>
         ) : (
           <div className="mt-4 space-y-2">
-            {items.map((e) => (
-              <button
+            {sorted.map((e) => (
+              <div
                 key={e.id}
-                onClick={() => onRestore(e)}
-                className="block w-full rounded-lg border border-slate-800 bg-slate-950 px-3 py-2.5 text-left hover:border-slate-600"
+                className="relative rounded-lg border border-slate-800 bg-slate-950 hover:border-slate-600"
               >
-                <div className="flex items-baseline justify-between gap-3">
-                  <span className="truncate text-sm font-medium text-slate-100">{e.prompt}</span>
-                  <span className="shrink-0 text-[11px] text-slate-500">{when(e.ts)}</span>
-                </div>
-                {e.synthesis?.text && (
-                  <p className="mt-1 line-clamp-2 text-xs text-slate-400">
-                    {firstLine(e.synthesis.text)}
-                  </p>
-                )}
-              </button>
+                <button
+                  onClick={() => onRestore(e)}
+                  className="block w-full px-3 py-2.5 pr-10 text-left"
+                >
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className="truncate text-sm font-medium text-slate-100">{e.prompt}</span>
+                    <span className="shrink-0 text-[11px] text-slate-500">{when(e.ts)}</span>
+                  </div>
+                  {e.synthesis?.text && (
+                    <p className="mt-1 line-clamp-2 text-xs text-slate-400">
+                      {firstLine(e.synthesis.text)}
+                    </p>
+                  )}
+                </button>
+                <button
+                  onClick={() => toggleStar(e.id)}
+                  title={e.starred ? 'Unstar (allow it to age out)' : 'Keep permanently'}
+                  className={`absolute right-2 top-2 text-base leading-none ${
+                    e.starred ? 'text-amber-400' : 'text-slate-600 hover:text-slate-300'
+                  }`}
+                >
+                  {e.starred ? '★' : '☆'}
+                </button>
+              </div>
             ))}
           </div>
         )}
 
-        {items.length > 0 && (
+        {hasUnstarred && (
           <div className="mt-5 flex justify-end">
             <button
               onClick={() => clearHistory()}
               className="text-xs text-slate-400 hover:text-red-300"
+              title="Removes everything except starred runs"
             >
-              Clear history
+              Clear unstarred
             </button>
           </div>
         )}
