@@ -4,7 +4,9 @@ import InputPanel from './components/InputPanel.jsx'
 import ModelGrid from './components/ModelGrid.jsx'
 import SynthesizedOutput from './components/SynthesizedOutput.jsx'
 import SettingsModal from './components/SettingsModal.jsx'
+import HistoryPanel from './components/HistoryPanel.jsx'
 import { runOrchestration, getProviders } from './services/llmApi.js'
+import { addHistory } from './services/history.js'
 
 const PHASE_LABEL = {
   idle: 'Idle',
@@ -21,6 +23,7 @@ export default function App() {
   const [synthesis, setSynthesis] = useState(null)
   const [error, setError] = useState(null)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
   const [configVersion, setConfigVersion] = useState(0)
 
   const providers = getProviders()
@@ -34,16 +37,28 @@ export default function App() {
     setSynthesis(null)
     setPhase('querying')
     try {
-      await runOrchestration(q, (u) => {
+      const { results: finalResults, synthesis: finalSynthesis } = await runOrchestration(q, (u) => {
         setPhase(u.phase)
         if (u.results) setResults(u.results)
         if (u.synthesis) setSynthesis(u.synthesis)
       })
       setPhase('done')
+      if (finalSynthesis?.text) {
+        addHistory({ prompt: q, results: finalResults, synthesis: finalSynthesis })
+      }
     } catch (e) {
       setError(String(e?.message || e))
       setPhase('error')
     }
+  }, [])
+
+  const restore = useCallback((entry) => {
+    setPrompt(entry.prompt || '')
+    setResults(entry.results || [])
+    setSynthesis(entry.synthesis || null)
+    setError(null)
+    setPhase('done')
+    setHistoryOpen(false)
   }, [])
 
   return (
@@ -57,6 +72,12 @@ export default function App() {
         </div>
         <div className="flex items-center gap-3">
           <span className="hidden text-xs text-slate-500 sm:inline">{PHASE_LABEL[phase]}</span>
+          <button
+            onClick={() => setHistoryOpen(true)}
+            className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800"
+          >
+            History
+          </button>
           <button
             onClick={() => setSettingsOpen(true)}
             className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800"
@@ -77,7 +98,7 @@ export default function App() {
           </div>
         )}
 
-        <InputPanel onRun={handleRun} running={running} />
+        <InputPanel value={prompt} onChange={setPrompt} onRun={handleRun} running={running} />
 
         <SynthesizedOutput synthesis={synthesis} phase={phase} prompt={prompt} />
 
@@ -101,6 +122,9 @@ export default function App() {
             onClose={() => setSettingsOpen(false)}
             onSaved={() => setConfigVersion((v) => v + 1)}
           />
+        )}
+        {historyOpen && (
+          <HistoryPanel onClose={() => setHistoryOpen(false)} onRestore={restore} />
         )}
       </AnimatePresence>
     </div>
