@@ -173,32 +173,69 @@ export async function callAnthropic(prompt, model, key, { system, search } = {})
     .trim()
 }
 
+// Gemini model ids vary a lot by key/tier/date (1.5 models are retired for new
+// keys). Ask the key which models it actually has, once, and cache it.
+let _geminiModels
+async function geminiPickModel(key, preferred) {
+  if (_geminiModels === undefined) {
+    try {
+      const r = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}&pageSize=200`,
+      )
+      const d = await r.json()
+      _geminiModels = (d.models || [])
+        .filter((m) => (m.supportedGenerationMethods || []).includes('generateContent'))
+        .map((m) => String(m.name).replace(/^models\//, ''))
+    } catch {
+      _geminiModels = []
+    }
+  }
+  const list = _geminiModels
+  if (!list.length || list.includes(preferred)) return preferred
+  return (
+    list.find((m) => /2\.5-flash$/.test(m)) ||
+    list.find((m) => /2\.0-flash$/.test(m)) ||
+    list.find((m) => /flash/.test(m) && !/1\.5/.test(m)) ||
+    list.find((m) => /flash/.test(m)) ||
+    list[0]
+  )
+}
+
 export async function callGemini(prompt, model, key, { system, search } = {}) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`
-  const body = {
+  const useModel = await geminiPickModel(key, model)
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${useModel}:generateContent?key=${encodeURIComponent(key)}`
+  const base = {
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
   }
-  // google_search grounding needs a Gemini 2.x model (free tier included);
-  // 1.5's google_search_retrieval requires a paid tier, so don't send a tool there.
-  if (search && !/1\.5/.test(model || '')) {
-    body.tools = [{ google_search: {} }]
-  }
+  // Try grounded first, then plain — some keys/tiers reject the search tool.
+  const attempts =
+    search && !/1\.5/.test(useModel)
+      ? [{ ...base, tools: [{ google_search: {} }] }, base]
+      : [base]
 
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(`Gemini ${res.status}: ${trim(await res.text())}`)
-  const data = await res.json()
-  const u = data.usageMetadata || {}
-  recordSpend('gemini', model, u.promptTokenCount, u.candidatesTokenCount)
-  if (search && data.candidates?.[0]?.groundingMetadata) recordSearch('gemini', 1)
-  return (data.candidates?.[0]?.content?.parts || [])
-    .map((p) => p.text || '')
-    .join('\n')
-    .trim()
+  let lastErr
+  for (const body of attempts) {
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      })
+      if (!res.ok) throw new Error(`Gemini ${res.status}: ${trim(await res.text())}`)
+      const data = await res.json()
+      const u = data.usageMetadata || {}
+      recordSpend('gemini', useModel, u.promptTokenCount, u.candidatesTokenCount)
+      if (body.tools && data.candidates?.[0]?.groundingMetadata) recordSearch('gemini', 1)
+      return (data.candidates?.[0]?.content?.parts || [])
+        .map((p) => p.text || '')
+        .join('\n')
+        .trim()
+    } catch (e) {
+      lastErr = e
+    }
+  }
+  throw lastErr
 }
 
 const CALLERS = { openai: callOpenAI, anthropic: callAnthropic, gemini: callGemini }
@@ -263,6 +300,7 @@ async function queryOne(provider, prompt) {
         modelUsed: null,
         usedFallback: true,
         error: String(fallbackError.message || fallbackError),
+        primaryError: String(primaryError.message || primaryError),
       }
     }
   }
