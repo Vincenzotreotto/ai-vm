@@ -21,6 +21,19 @@ function slug(s) {
   )
 }
 
+function stamp() {
+  const d = new Date()
+  const p = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}`
+}
+
+// Every export is prefixed "AI-VM - " so the files group together and are easy
+// to spot / move into a dedicated folder. Browsers can't pick the sub-folder
+// themselves.
+function filename(topic, ext) {
+  return `AI-VM - ${slug(topic)} - ${stamp()}.${ext}`
+}
+
 function mdToPlain(md) {
   return String(md || '')
     .replace(/```[\s\S]*?```/g, (m) => m.replace(/```(\w+)?/g, ''))
@@ -125,7 +138,9 @@ export async function exportToPptx(markdown, topic = 'Synthesis') {
     if (s.notes) slide.addNotes(String(s.notes))
   }
 
-  await pptx.writeFile({ fileName: `${slug(schema.title || topic)}-${Date.now()}.pptx` })
+  const name = filename(schema.title || topic, 'pptx')
+  await pptx.writeFile({ fileName: name })
+  return name
 }
 
 // --------------------------------------------------------------------------
@@ -182,5 +197,7 @@ export async function exportToPdf(markdown, topic = 'synthesis') {
     write(line, { gap: 6 })
   }
 
-  doc.save(`${slug(topic)}-${Date.now()}.pdf`)
+  const name = filename(topic, 'pdf')
+  doc.save(name)
+  return name
 }

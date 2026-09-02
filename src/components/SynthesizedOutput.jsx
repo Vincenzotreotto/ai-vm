@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import Markdown from './Markdown.jsx'
 import { exportToPptx, exportToPdf } from '../services/exportService.js'
@@ -6,17 +6,34 @@ import { exportToPptx, exportToPdf } from '../services/exportService.js'
 export default function SynthesizedOutput({ synthesis, phase, prompt }) {
   const [busy, setBusy] = useState(null)
   const [err, setErr] = useState(null)
+  const [okMsg, setOkMsg] = useState(null)
+
+  // Clear any export message when a fresh synthesis arrives.
+  useEffect(() => {
+    setErr(null)
+    setOkMsg(null)
+  }, [synthesis])
 
   const synthesizing = phase === 'synthesizing'
   if (!synthesis && !synthesizing) return null
 
   const run = async (kind) => {
     setErr(null)
+    setOkMsg(null)
     setBusy(kind)
     try {
-      if (kind === 'pptx') await exportToPptx(synthesis.text, prompt || 'Synthesis')
-      if (kind === 'pdf') await exportToPdf(synthesis.text, prompt || 'Synthesis')
-      if (kind === 'copy') await navigator.clipboard.writeText(synthesis.text)
+      if (kind === 'pptx') {
+        const name = await exportToPptx(synthesis.text, prompt || 'Synthesis')
+        setOkMsg(`Saved “${name}” to your Downloads folder.`)
+      }
+      if (kind === 'pdf') {
+        const name = await exportToPdf(synthesis.text, prompt || 'Synthesis')
+        setOkMsg(`Saved “${name}” to your Downloads folder.`)
+      }
+      if (kind === 'copy') {
+        await navigator.clipboard.writeText(synthesis.text)
+        setOkMsg('Copied to clipboard.')
+      }
     } catch (e) {
       setErr(String(e?.message || e))
     } finally {
@@ -65,6 +82,11 @@ export default function SynthesizedOutput({ synthesis, phase, prompt }) {
         {synthesis?.error && <p className="text-sm text-red-300">{synthesis.error}</p>}
         {synthesis?.text && (
           <Markdown className="md text-sm text-slate-100">{synthesis.text}</Markdown>
+        )}
+        {okMsg && (
+          <p className="mt-3 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm text-emerald-200">
+            ✓ {okMsg}
+          </p>
         )}
         {err && <p className="mt-3 text-sm text-red-300">{err}</p>}
       </div>
