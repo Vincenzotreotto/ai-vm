@@ -20,8 +20,10 @@ export const MODEL_CONFIG = {
     accent: '#d97757',
   },
   gemini: {
-    id: env.VITE_GEMINI_MODEL || 'gemini-2.0-flash',
-    fallback: 'gemini-1.5-flash',
+    // "-latest" is Google's alias that always points to the current flash model,
+    // so it survives Google retiring specific versions.
+    id: env.VITE_GEMINI_MODEL || 'gemini-flash-latest',
+    fallback: 'gemini-flash-latest',
     name: 'Gemini (Google)',
     provider: 'gemini',
     accent: '#4285f4',
