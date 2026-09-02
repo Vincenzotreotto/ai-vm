@@ -8,6 +8,7 @@
 //      UI and export pipeline are fully usable offline.
 
 import { MODEL_CONFIG } from '../config/models.js'
+import { recordSpend } from './spend.js'
 
 const LS_KEY = 'multi-agents.settings'
 const env = import.meta.env
@@ -71,6 +72,8 @@ export async function callOpenAI(prompt, model, key, { system } = {}) {
   })
   if (!res.ok) throw new Error(`OpenAI ${res.status}: ${trim(await res.text())}`)
   const data = await res.json()
+  const u = data.usage || {}
+  recordSpend('openai', model, u.prompt_tokens, u.completion_tokens)
   return (data.choices?.[0]?.message?.content || '').trim()
 }
 
@@ -92,6 +95,13 @@ export async function callAnthropic(prompt, model, key, { system } = {}) {
   })
   if (!res.ok) throw new Error(`Anthropic ${res.status}: ${trim(await res.text())}`)
   const data = await res.json()
+  const u = data.usage || {}
+  recordSpend(
+    'anthropic',
+    model,
+    (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0),
+    u.output_tokens,
+  )
   return (data.content || [])
     .filter((b) => b.type === 'text')
     .map((b) => b.text)
@@ -111,6 +121,8 @@ export async function callGemini(prompt, model, key, { system } = {}) {
   })
   if (!res.ok) throw new Error(`Gemini ${res.status}: ${trim(await res.text())}`)
   const data = await res.json()
+  const u = data.usageMetadata || {}
+  recordSpend('gemini', model, u.promptTokenCount, u.candidatesTokenCount)
   return (data.candidates?.[0]?.content?.parts || [])
     .map((p) => p.text || '')
     .join('\n')

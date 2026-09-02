@@ -1,5 +1,21 @@
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import Markdown from './Markdown.jsx'
+import { costLabel } from '../services/spend.js'
+
+function useSpendTick() {
+  const [tick, setTick] = useState(0)
+  useEffect(() => {
+    const h = () => setTick((t) => t + 1)
+    window.addEventListener('aivm-spend', h)
+    window.addEventListener('storage', h)
+    return () => {
+      window.removeEventListener('aivm-spend', h)
+      window.removeEventListener('storage', h)
+    }
+  }, [])
+  return tick
+}
 
 const TONES = {
   slate: 'bg-slate-800 text-slate-300',
@@ -27,6 +43,7 @@ function Shimmer() {
 }
 
 export default function ModelGrid({ results, providers, phase }) {
+  useSpendTick()
   const byId = Object.fromEntries(results.map((r) => [r.providerId, r]))
   const querying = phase === 'querying'
 
@@ -34,6 +51,7 @@ export default function ModelGrid({ results, providers, phase }) {
     <div className="grid gap-4 md:grid-cols-3">
       {providers.map((p) => {
         const r = byId[p.id]
+        const cost = costLabel(p.id)
         return (
           <motion.div
             key={p.id}
@@ -52,11 +70,19 @@ export default function ModelGrid({ results, providers, phase }) {
             </div>
 
             <div className="flex items-center gap-2 px-4 py-2 text-xs text-slate-400">
-              <span className="font-mono">{r?.modelUsed || p.model}</span>
-              {!p.key && <span className="text-slate-600">· no key</span>}
+              <span className="truncate font-mono">{r?.modelUsed || p.model}</span>
+              {!p.key && <span className="shrink-0 text-slate-600">· no key</span>}
               {r?.primaryError && (
                 <span className="truncate text-slate-600" title={r.primaryError}>
                   · primary failed
+                </span>
+              )}
+              {cost && (
+                <span
+                  className={`ml-auto shrink-0 ${cost.low ? 'text-amber-400' : 'text-slate-500'}`}
+                  title="Estimated from token usage × list prices — the provider dashboard is authoritative"
+                >
+                  {cost.text}
                 </span>
               )}
             </div>
