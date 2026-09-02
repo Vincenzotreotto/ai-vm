@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'framer-motion'
 import Markdown from './Markdown.jsx'
-import { exportToPptx, exportToPdf } from '../services/exportService.js'
+import { exportToPptx, exportToPdf, exportToXlsx, extractTables } from '../services/exportService.js'
 
 export default function SynthesizedOutput({ synthesis, phase, prompt }) {
   const [busy, setBusy] = useState(null)
@@ -13,6 +13,11 @@ export default function SynthesizedOutput({ synthesis, phase, prompt }) {
     setErr(null)
     setOkMsg(null)
   }, [synthesis])
+
+  const tableCount = useMemo(
+    () => (synthesis?.text ? extractTables(synthesis.text).length : 0),
+    [synthesis],
+  )
 
   const synthesizing = phase === 'synthesizing'
   if (!synthesis && !synthesizing) return null
@@ -29,6 +34,14 @@ export default function SynthesizedOutput({ synthesis, phase, prompt }) {
       if (kind === 'pdf') {
         const name = await exportToPdf(synthesis.text, prompt || 'Synthesis')
         setOkMsg(`Saved “${name}” to your Downloads folder.`)
+      }
+      if (kind === 'xlsx') {
+        const name = await exportToXlsx(synthesis.text, prompt || 'Synthesis')
+        setOkMsg(
+          tableCount > 0
+            ? `Saved “${name}” — ${tableCount} table${tableCount > 1 ? 's' : ''} to your Downloads folder.`
+            : `Saved “${name}” to your Downloads folder. (No tables found — exported the text.)`,
+        )
       }
       if (kind === 'copy') {
         await navigator.clipboard.writeText(synthesis.text)
@@ -69,6 +82,18 @@ export default function SynthesizedOutput({ synthesis, phase, prompt }) {
           </button>
           <button className="btn-mini" disabled={!canExport} onClick={() => run('pptx')}>
             {busy === 'pptx' ? 'Building…' : 'PPTX'}
+          </button>
+          <button
+            className="btn-mini"
+            disabled={!canExport}
+            onClick={() => run('xlsx')}
+            title={
+              tableCount > 0
+                ? `Export ${tableCount} table${tableCount > 1 ? 's' : ''} to Excel`
+                : 'No tables detected — will export the text'
+            }
+          >
+            {busy === 'xlsx' ? 'Building…' : tableCount > 0 ? `Excel (${tableCount})` : 'Excel'}
           </button>
         </div>
       </div>

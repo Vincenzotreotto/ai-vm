@@ -49,6 +49,7 @@ dev stays at `/`.
 | Reconciliation | `claude-sonnet-5` | `claude-3-7-sonnet` | High-context factual synthesis |
 | Presentation deck | `gpt-5.4` (OpenAI) | `gpt-4o` | Structured JSON slide schema → `pptxgenjs` |
 | PDF export | — | — | `jspdf`, paginated from the master markdown |
+| Excel export | — | — | markdown tables in the synthesis → one sheet each (`write-excel-file`); numbers coerced to real numbers |
 
 - **Parallel execution** uses `Promise.allSettled`; each provider retries once with its
   fallback model id on any error.

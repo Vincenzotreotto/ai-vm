@@ -147,6 +147,90 @@ export async function exportToPptx(markdown, topic = 'Synthesis') {
 // PDF
 // --------------------------------------------------------------------------
 
+// --------------------------------------------------------------------------
+// XLSX
+// --------------------------------------------------------------------------
+
+// Pull GFM markdown tables out of text: [{ title, rows: string[][] }].
+export function extractTables(markdown) {
+  const lines = String(markdown || '').split('\n')
+  const isRow = (l) => /^\s*\|.*\|\s*$/.test(l || '')
+  const isSep = (l) => isRow(l) && /^[\s:|-]+$/.test(l.replace(/\|/g, '')) && l.includes('-')
+  const cells = (l) =>
+    l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
+
+  const tables = []
+  let heading = ''
+  for (let i = 0; i < lines.length; i++) {
+    const h = lines[i].match(/^#{1,6}\s+(.*)/)
+    if (h) {
+      heading = h[1].trim()
+      continue
+    }
+    if (isRow(lines[i]) && isSep(lines[i + 1])) {
+      const rows = [cells(lines[i])]
+      i += 1
+      while (isRow(lines[i + 1]) && !isSep(lines[i + 1])) {
+        i += 1
+        rows.push(cells(lines[i]))
+      }
+      tables.push({ title: heading || `Table ${tables.length + 1}`, rows })
+    }
+  }
+  return tables
+}
+
+function looksNumeric(s) {
+  const t = String(s).replace(/[$€£,%\s]/g, '')
+  return t !== '' && Number.isFinite(Number(t))
+}
+
+function sheetName(name, index, taken) {
+  let n = String(name || `Sheet ${index + 1}`)
+    .replace(/[[\]:*?/\\]/g, ' ')
+    .trim()
+    .slice(0, 28) || `Sheet ${index + 1}`
+  let candidate = n
+  let k = 2
+  while (taken.has(candidate.toLowerCase())) candidate = `${n} ${k++}`.slice(0, 31)
+  taken.add(candidate.toLowerCase())
+  return candidate
+}
+
+export async function exportToXlsx(markdown, topic = 'synthesis') {
+  const { default: writeXlsxFile } = await import('write-excel-file/browser')
+
+  let tables = extractTables(markdown)
+  if (!tables.length) {
+    const rows = mdToPlain(markdown)
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+    tables = [{ title: 'Synthesis', rows: [['Synthesis'], ...rows.map((l) => [l])] }]
+  }
+
+  const taken = new Set()
+  const sheets = []
+  const sheetsData = tables.map((t, ti) => {
+    const width = Math.max(...t.rows.map((r) => r.length), 1)
+    sheets.push(sheetName(t.title, ti, taken))
+    return t.rows.map((row, ri) => {
+      const padded = Array.from({ length: width }, (_, ci) => row[ci] ?? '')
+      return padded.map((cell) => {
+        if (ri === 0) return { value: String(cell), fontWeight: 'bold' }
+        if (looksNumeric(cell)) {
+          return { value: Number(String(cell).replace(/[$€£,%\s]/g, '')), type: Number }
+        }
+        return { value: String(cell), type: String }
+      })
+    })
+  })
+
+  const name = filename(topic, 'xlsx')
+  await writeXlsxFile(sheetsData, { sheets, fileName: name })
+  return name
+}
+
 export async function exportToPdf(markdown, topic = 'synthesis') {
   const { jsPDF } = await import('jspdf')
   const doc = new jsPDF({ unit: 'pt', format: 'letter' })
