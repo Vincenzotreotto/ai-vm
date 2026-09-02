@@ -46,7 +46,12 @@ export function getConfig() {
     },
     gemini: {
       key: s.geminiKey || env.VITE_GEMINI_API_KEY || '',
-      model: s.geminiModel || MODEL_CONFIG.gemini.id,
+      // A stored Gemini 1.5 id can't do free web-search grounding — use the
+      // current default instead so search works out of the box.
+      model:
+        s.geminiModel && !/gemini-1\.5/.test(s.geminiModel)
+          ? s.geminiModel
+          : MODEL_CONFIG.gemini.id,
       fallback: MODEL_CONFIG.gemini.fallback,
     },
   }
@@ -65,28 +70,61 @@ export function getProviders() {
 // Raw provider callers
 // --------------------------------------------------------------------------
 
-export async function callOpenAI(prompt, model, key, { system, search } = {}) {
-  const messages = []
-  if (system) messages.push({ role: 'system', content: system })
-  messages.push({ role: 'user', content: prompt })
-
-  // The search-preview models run web search automatically via chat completions.
-  const body = { model, messages }
-  if (search) {
-    body.model = /mini/.test(model || '') ? 'gpt-4o-mini-search-preview' : 'gpt-4o-search-preview'
-    body.web_search_options = {}
-  }
-
-  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+// Web search runs through the Responses API + the built-in web_search tool.
+async function openaiResponses(prompt, model, key, system, toolType) {
+  const res = await fetch('https://api.openai.com/v1/responses', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
-    body: JSON.stringify(body),
+    body: JSON.stringify({
+      model,
+      ...(system ? { instructions: system } : {}),
+      input: prompt,
+      tools: [{ type: toolType }],
+    }),
   })
   if (!res.ok) throw new Error(`OpenAI ${res.status}: ${trim(await res.text())}`)
   const data = await res.json()
   const u = data.usage || {}
-  recordSpend('openai', body.model, u.prompt_tokens, u.completion_tokens)
-  if (search) recordSearch('openai', 1)
+  recordSpend('openai', model, u.input_tokens, u.output_tokens)
+  const searches = (data.output || []).filter((o) => o.type === 'web_search_call').length
+  recordSearch('openai', searches || 1)
+
+  let text = data.output_text
+  if (!text) {
+    text = (data.output || [])
+      .filter((o) => o.type === 'message')
+      .flatMap((m) => (m.content || []).filter((c) => c.type === 'output_text').map((c) => c.text))
+      .join('\n')
+  }
+  return String(text || '').trim()
+}
+
+export async function callOpenAI(prompt, model, key, { system, search } = {}) {
+  if (search) {
+    try {
+      return await openaiResponses(prompt, model, key, system, 'web_search')
+    } catch (e) {
+      // Older accounts expose the tool as "web_search_preview".
+      if (/web_search|tool/i.test(String(e?.message || ''))) {
+        return await openaiResponses(prompt, model, key, system, 'web_search_preview')
+      }
+      throw e
+    }
+  }
+
+  const messages = []
+  if (system) messages.push({ role: 'system', content: system })
+  messages.push({ role: 'user', content: prompt })
+
+  const res = await fetch('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` },
+    body: JSON.stringify({ model, messages }),
+  })
+  if (!res.ok) throw new Error(`OpenAI ${res.status}: ${trim(await res.text())}`)
+  const data = await res.json()
+  const u = data.usage || {}
+  recordSpend('openai', model, u.prompt_tokens, u.completion_tokens)
   return (data.choices?.[0]?.message?.content || '').trim()
 }
 
@@ -141,9 +179,10 @@ export async function callGemini(prompt, model, key, { system, search } = {}) {
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
     contents: [{ role: 'user', parts: [{ text: prompt }] }],
   }
-  if (search) {
-    // 1.5 models use the older grounding tool; 2.x use google_search.
-    body.tools = [/1\.5/.test(model || '') ? { google_search_retrieval: {} } : { google_search: {} }]
+  // google_search grounding needs a Gemini 2.x model (free tier included);
+  // 1.5's google_search_retrieval requires a paid tier, so don't send a tool there.
+  if (search && !/1\.5/.test(model || '')) {
+    body.tools = [{ google_search: {} }]
   }
 
   const res = await fetch(url, {

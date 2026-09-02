@@ -20,8 +20,8 @@ export const MODEL_CONFIG = {
     accent: '#d97757',
   },
   gemini: {
-    id: env.VITE_GEMINI_MODEL || 'gemini-3.5-flash',
-    fallback: 'gemini-1.5-pro',
+    id: env.VITE_GEMINI_MODEL || 'gemini-2.0-flash',
+    fallback: 'gemini-1.5-flash',
     name: 'Gemini (Google)',
     provider: 'gemini',
     accent: '#4285f4',
