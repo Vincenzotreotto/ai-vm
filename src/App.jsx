@@ -63,31 +63,41 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-950 text-slate-100" key={configVersion}>
-      <header className="sticky top-0 z-10 flex items-center justify-between border-b border-slate-800 bg-slate-950/90 px-6 py-4 backdrop-blur">
-        <div>
-          <h1 className="text-lg font-bold">AI-VM</h1>
-          <p className="text-xs text-slate-400">
-            Web-grounded parallel query · Claude synthesis · PPTX / PDF / Excel
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className="hidden text-xs text-slate-500 sm:inline">{PHASE_LABEL[phase]}</span>
-          <button
-            onClick={() => setHistoryOpen(true)}
-            className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800"
-          >
-            History
-          </button>
-          <button
-            onClick={() => setSettingsOpen(true)}
-            className="rounded-lg border border-slate-700 px-3 py-1.5 text-sm hover:bg-slate-800"
-          >
-            Settings
-          </button>
+      <header
+        className="sticky top-0 z-10 border-b border-slate-800 bg-slate-950/90 backdrop-blur"
+        style={{ paddingTop: 'env(safe-area-inset-top)' }}
+      >
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-4">
+          <div>
+            <h1 className="text-lg font-bold">AI-VM</h1>
+            <p className="text-xs text-slate-400">
+              Web-grounded parallel query · Claude synthesis · PPTX / PDF / Excel
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="mr-1 hidden text-xs text-slate-500 sm:inline">
+              {PHASE_LABEL[phase]}
+            </span>
+            <button
+              onClick={() => setHistoryOpen(true)}
+              className="flex-1 rounded-lg border border-slate-700 px-4 py-2.5 text-sm hover:bg-slate-800 sm:flex-none sm:py-1.5"
+            >
+              History
+            </button>
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className="flex-1 rounded-lg border border-slate-700 px-4 py-2.5 text-sm hover:bg-slate-800 sm:flex-none sm:py-1.5"
+            >
+              Settings
+            </button>
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl space-y-6 px-6 py-6">
+      <main
+        className="mx-auto max-w-7xl space-y-6 px-4 py-6 sm:px-6"
+        style={{ paddingBottom: 'calc(1.5rem + env(safe-area-inset-bottom))' }}
+      >
         {!anyKey && (
           <div className="rounded-lg border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
             No API keys configured — running in <strong>mock mode</strong>. Open{' '}
